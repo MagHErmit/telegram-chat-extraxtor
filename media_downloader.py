@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import os
+import pathlib
 from datetime import date, datetime, timezone
 from typing import List, Optional, Tuple, Union
 
@@ -198,6 +199,8 @@ def get_media_type(message: Message) -> Optional[str]:
         return "document"
     return None
 
+# Кэш для заголовков топиков: ключ — (chat_id, starter_msg_id) -> title
+TOPIC_TITLE_CACHE = {}
 
 async def download_media(  # pylint: disable=too-many-locals
     client: TelegramClient,
@@ -240,6 +243,28 @@ async def download_media(  # pylint: disable=too-many-locals
     int
         Current message id.
     """
+    def _sanitize_name(name: str) -> str:
+        """Make filename safe: remove path separators and unwanted chars."""
+        import re
+
+        # remove surrounding quotes/spaces
+        name = name.strip().strip('\'"')
+        # replace path separators
+        name = name.replace(os.path.sep, "_")
+        if os.path.altsep:
+            name = name.replace(os.path.altsep, "_")
+        # keep safe chars: letters, numbers, space, dash, underscore, dot
+        # name = re.sub(r"[^A-Za-z0-9\u00C0-\u017Fa-z0-9 \-_\.]", "_", name)
+        # collapse multiple spaces/underscores
+        name = re.sub(r"[ \t]+", " ", name)
+        name = re.sub(r"_+", "_", name)
+        # trim and limit length
+        name = name.strip(" _.-")
+        if len(name) > 200:
+            name = name[:200]
+        # fallback
+        return name or "file"
+
     for retry in range(3):
         try:
             _type = get_media_type(message)
@@ -252,7 +277,105 @@ async def download_media(  # pylint: disable=too-many-locals
             file_name, file_format = await _get_media_meta(
                 media_obj, _type, download_directory
             )
+
+            # --- определяем suggested_basename (первая непустая строка в message.text) ---
+            suggested_basename = None
+            if getattr(message, "text", None):
+                for ln in message.text.splitlines():
+                    ln = ln.strip()
+                    if ln:
+                        suggested_basename = ln
+                        break
+            # --- end suggested basename ---
+
+            # --- check for forum topic reply and get topic title (cached) ---
+            topic_dir = None
+            try:
+                reply_header = getattr(message, "reply_to", None)
+                # try both locations for reply_to_msg_id (depends on TL)
+                starter_msg_id = None
+                if reply_header:
+                    starter_msg_id = getattr(reply_header, "reply_to_msg_id", None)
+                # fallback: maybe message has top-level reply_to_msg_id
+                if starter_msg_id is None:
+                    starter_msg_id = getattr(message, "reply_to_msg_id", None)
+
+                forum_flag = False
+                if reply_header is not None:
+                    forum_flag = bool(getattr(reply_header, "forum_topic", False))
+                # Some TL versions might store flag differently; also check attribute on message
+                if not forum_flag:
+                    forum_flag = bool(getattr(message, "is_topic_message", False))
+
+                if forum_flag and starter_msg_id:
+                    chat_id = getattr(message.chat, "id", None) or getattr(message, "chat_id", None) or getattr(message, "peer_id", None)
+                    cache_key = (chat_id, starter_msg_id)
+                    title = TOPIC_TITLE_CACHE.get(cache_key)
+                    if not title:
+                        # fetch starter message (MessageService) — может вернуть Message или список
+                        starter = await client.get_messages(message.chat.id, ids=starter_msg_id)
+                        starter_msg = None
+                        if starter:
+                            # client.get_messages может вернуть Message или list
+                            if isinstance(starter, (list, tuple)):
+                                starter_msg = starter[0]
+                            else:
+                                starter_msg = starter
+                        if starter_msg:
+                            action = getattr(starter_msg, "action", None)
+                            title = getattr(action, "title", None) if action is not None else None
+                            if title:
+                                TOPIC_TITLE_CACHE[cache_key] = title
+                    if title:
+                        safe_title = _sanitize_name(title)
+                        if safe_title:
+                            topic_dir = safe_title
+                            logger.debug("Topic title for chat %s starter %s = %s", chat_id, starter_msg_id, safe_title)
+            except Exception:
+                logger.exception("Failed to resolve forum topic title for message %s", message.id)
+            # --- end forum topic handling ---
+
+            # --- replace original media name with first line from message.text (if present) ---
+            if suggested_basename:
+                safe_base = _sanitize_name(suggested_basename)
+                suffixes = "".join(pathlib.Path(file_name).suffixes)
+                parent = os.path.dirname(file_name)
+                # prepend topic_dir if present
+                if topic_dir:
+                    parent = os.path.join(parent, topic_dir)
+                file_name = os.path.join(parent, safe_base + suffixes)
+                logger.debug("Using suggested name from message.text (with topic): %s", file_name)
+            else:
+                # if no suggested basename but topic_dir present — insert topic subfolder keeping original filename
+                if topic_dir:
+                    parent = os.path.dirname(file_name)
+                    base = os.path.basename(file_name)
+                    parent = os.path.join(parent, topic_dir)
+                    file_name = os.path.join(parent, base)
+                    logger.debug("Using topic dir for original filename: %s", file_name)
+            # --- end replace ---
+
             if _can_download(_type, file_formats, file_format):
+                try:
+                    # write the whole message.text to file_name + ".txt"
+                    text_path = f"{file_name}.txt"
+                    text_content = getattr(message, "text", "") or ""
+                    logger.debug("Writing message.text to %s", text_path)
+
+                    def _write_file(path: str, content: str) -> None:
+                        # Ensure parent dir exists (if file_name contained dirs)
+                        parent_dir = os.path.dirname(path)
+                        if parent_dir and not os.path.exists(parent_dir):
+                            os.makedirs(parent_dir, exist_ok=True)
+                        with open(path, "w", encoding="utf-8") as fh:
+                            fh.write(content)
+
+                    # Run blocking file I/O in thread pool so we don't block the event loop
+                    await asyncio.to_thread(_write_file, text_path, text_content)
+                    logger.info("Text saved to %s", text_path)
+                except Exception:
+                    logger.exception("Failed to write text file for message %s", message.id)
+
                 # Create progress bar for download
                 file_size = getattr(media_obj, "size", 0)
                 # Use original file name if available, otherwise generated name
