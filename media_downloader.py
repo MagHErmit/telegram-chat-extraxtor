@@ -146,6 +146,8 @@ async def _get_media_meta(
         file_format = media_obj.mime_type.split("/")[-1]
     elif _type == "photo":
         file_format = "jpg"
+    elif _type == "text":
+        file_format = "txt"
 
     # Determine base directory for downloads
     base_dir = download_directory if download_directory else THIS_DIR
@@ -186,7 +188,10 @@ def get_media_type(message: Message) -> Optional[str]:
         or None.
     """
     if not message.media:
-        return None
+        if not getattr(message, "text", ""):
+            return None
+        else:
+            return "text"
     if isinstance(message.media, MessageMediaPhoto):
         return "photo"
     if isinstance(message.media, MessageMediaDocument):
@@ -255,6 +260,7 @@ async def download_media(  # pylint: disable=too-many-locals
             name = name.replace(os.path.altsep, "_")
         # keep safe chars: letters, numbers, space, dash, underscore, dot
         # name = re.sub(r"[^A-Za-z0-9\u00C0-\u017Fa-z0-9 \-_\.]", "_", name)
+        name = re.sub(r'[<>\\/|:*?"]', '_', name)
         # collapse multiple spaces/underscores
         name = re.sub(r"[ \t]+", " ", name)
         name = re.sub(r"_+", "_", name)
@@ -272,8 +278,6 @@ async def download_media(  # pylint: disable=too-many-locals
             if not _type or _type not in media_types:
                 return message.id
             media_obj = message.photo if _type == "photo" else message.document
-            if not media_obj:
-                return message.id
             file_name, file_format = await _get_media_meta(
                 media_obj, _type, download_directory
             )
@@ -375,7 +379,8 @@ async def download_media(  # pylint: disable=too-many-locals
                     logger.info("Text saved to %s", text_path)
                 except Exception:
                     logger.exception("Failed to write text file for message %s", message.id)
-
+                if not media_obj:
+                    return message.id
                 # Create progress bar for download
                 file_size = getattr(media_obj, "size", 0)
                 # Use original file name if available, otherwise generated name

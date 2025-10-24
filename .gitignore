@@ -59,6 +59,7 @@ photo/
 voice/
 video/
 video_note/
+text/
 
 # Config file
 config.yaml
