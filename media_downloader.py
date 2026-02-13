@@ -656,7 +656,7 @@ def main():
     with open(os.path.join(THIS_DIR, "config.yaml")) as f:
         config = yaml.safe_load(f)
     updated_config = asyncio.get_event_loop().run_until_complete(
-        begin_import(config, pagination_limit=100)
+        begin_import(config, pagination_limit=1)
     )
     if FAILED_IDS:
         logger.info(
