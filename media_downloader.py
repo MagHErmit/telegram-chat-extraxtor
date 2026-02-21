@@ -288,7 +288,10 @@ async def download_media(  # pylint: disable=too-many-locals
                 for ln in message.text.splitlines():
                     ln = ln.strip()
                     if ln:
-                        suggested_basename = ln
+                        end = 15
+                        if len(ln) > end:
+                            end = len(ln)-1
+                        suggested_basename = ln[:end]
                         break
             # --- end suggested basename ---
 
