@@ -603,9 +603,18 @@ async def begin_import(  # pylint: disable=too-many-locals,too-many-branches,too
     else:
         download_directory = None
         logger.info("Download directory: Default")
-    messages_iter = client.iter_messages(
-        config["chat_id"], min_id=last_read_message_id + 1, reverse=True
-    )
+    topic_id = config.get("topic_id")
+    if isinstance(topic_id, int) and topic_id:
+        logger.info("Topic filter: %d", topic_id)
+    else:
+        topic_id = None
+    iter_kwargs: dict = {
+        "min_id": last_read_message_id + 1,
+        "reverse": True,
+    }
+    if topic_id:
+        iter_kwargs["reply_to"] = topic_id
+    messages_iter = client.iter_messages(config["chat_id"], **iter_kwargs)
     messages_list: list = []
     pagination_count: int = 0
     if config["ids_to_retry"]:

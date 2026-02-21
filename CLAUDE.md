@@ -68,7 +68,7 @@ make style_check
 
 ## Configuration
 
-The app reads `config.yaml` at startup (see `config.yaml.example` for all options). Key fields: `api_id`, `api_hash`, `chat_id`, `last_read_message_id`, `media_types`, `file_formats`, `download_directory`, `start_date`/`end_date`, `max_messages`, `proxy`.
+The app reads `config.yaml` at startup (see `config.yaml.example` for all options). Key fields: `api_id`, `api_hash`, `chat_id`, `last_read_message_id`, `media_types`, `file_formats`, `download_directory`, `start_date`/`end_date`, `max_messages`, `topic_id`, `proxy`.
 
 ## Testing
 
