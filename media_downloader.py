@@ -16,7 +16,7 @@ from telethon.tl.types import (
     Message,
     MessageMediaDocument,
     MessageMediaPhoto,
-    Photo,
+    Photo, MessageMediaWebPage,
 )
 from tqdm import tqdm
 
@@ -187,7 +187,7 @@ def get_media_type(message: Message) -> Optional[str]:
         The media type ('photo', 'video', 'audio', 'voice', 'video_note', 'document')
         or None.
     """
-    if not message.media:
+    if not message.media or isinstance(message.media, MessageMediaWebPage):
         if not getattr(message, "text", ""):
             return None
         else:
