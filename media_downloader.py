@@ -289,7 +289,7 @@ async def download_media(  # pylint: disable=too-many-locals
                     ln = ln.strip()
                     if ln:
                         end = 15
-                        if len(ln) > end:
+                        if len(ln) < end:
                             end = len(ln)-1
                         suggested_basename = ln[:end]
                         break
