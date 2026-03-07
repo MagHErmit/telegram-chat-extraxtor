@@ -302,13 +302,13 @@ async def download_media(  # pylint: disable=too-many-locals
                 # try both locations for reply_to_msg_id (depends on TL)
                 starter_msg_id = None
                 if reply_header:
-                    starter_msg_id = getattr(reply_header, "reply_to_msg_id", None)
+                    starter_msg_id = getattr(reply_header, "reply_to_top_id", None)
                 # fallback: maybe message has top-level reply_to_msg_id
                 if starter_msg_id is None:
                     starter_msg_id = getattr(message, "reply_to_msg_id", None)
 
                 forum_flag = False
-                if reply_header is not None:
+                if reply_header:
                     forum_flag = bool(getattr(reply_header, "forum_topic", False))
                 # Some TL versions might store flag differently; also check attribute on message
                 if not forum_flag:
