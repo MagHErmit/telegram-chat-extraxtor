@@ -212,6 +212,7 @@ async def download_media(  # pylint: disable=too-many-locals
     message: Message,
     media_types: List[str],
     file_formats: dict,
+    sender_ids_to_include: List[str],
     download_directory: Optional[str] = None,
 ):
     """
@@ -240,6 +241,7 @@ async def download_media(  # pylint: disable=too-many-locals
         Dictionary containing the list of file_formats
         to be downloaded for `audio`, `document` & `video`
         media types.
+    sender_ids_to_include: list
     download_directory: Optional[str]
         Custom directory path for downloads. If None, uses default structure.
 
@@ -273,6 +275,9 @@ async def download_media(  # pylint: disable=too-many-locals
 
     for retry in range(3):
         try:
+            if str(message.sender_id) not in sender_ids_to_include:
+                return message.id
+
             _type = get_media_type(message)
             logger.debug("Processing message %s of type %s", message.id, _type)
             if not _type or _type not in media_types:
@@ -469,6 +474,7 @@ async def process_messages(
     messages: List[Message],
     media_types: List[str],
     file_formats: dict,
+    sender_ids_to_include: List[str],
     download_directory: Optional[str] = None,
 ) -> int:
     """
@@ -494,6 +500,7 @@ async def process_messages(
         Dictionary containing the list of file_formats
         to be downloaded for `audio`, `document` & `video`
         media types.
+    sender_ids_to_include: list
     download_directory: Optional[str]
         Custom directory path for downloads. If None, uses default structure.
 
@@ -505,7 +512,7 @@ async def process_messages(
     message_ids = await asyncio.gather(
         *[
             download_media(
-                client, message, media_types, file_formats, download_directory
+                client, message, media_types, file_formats, sender_ids_to_include, download_directory
             )
             for message in messages
         ]
@@ -640,6 +647,7 @@ async def begin_import(  # pylint: disable=too-many-locals,too-many-branches,too
                 messages_list,
                 config["media_types"],
                 config["file_formats"],
+                config["sender_ids_to_include"],
                 download_directory,
             )
             if max_messages and len(DOWNLOADED_IDS) >= max_messages:
@@ -655,6 +663,7 @@ async def begin_import(  # pylint: disable=too-many-locals,too-many-branches,too
             messages_list,
             config["media_types"],
             config["file_formats"],
+            config["sender_ids_to_include"],
             download_directory,
         )
 
